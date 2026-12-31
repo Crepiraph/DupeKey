@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "dupekey",
+  "version": "1.0.0",
+  "name": "Dupe Key",
+  "description": "Press K to duplicate your held item in your own world.",
+  "environment": "client",
+  "entrypoints": { "client": ["dupekey.DupeKey"] },
+  "depends": { "minecraft": "1.21.11", "fabricloader": ">=0.18.4", "fabric-api": "*" }
+}
