@@ -1,5 +1,6 @@
 package dupekey;
 
+import dupekey.mixin.HandledScreenAccessor;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -11,6 +12,7 @@ import net.minecraft.client.option.KeyBinding;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.LoreComponent;
 import net.minecraft.item.ItemStack;
+import net.minecraft.screen.slot.Slot;
 import net.minecraft.util.Formatting;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
@@ -21,7 +23,7 @@ import java.util.List;
 
 public class DupeKey implements ClientModInitializer {
     private ItemStack fake = ItemStack.EMPTY;
-    private int x, y;
+    private int index; // inventory slot the fake sits in
     private boolean carried;
 
     @Override
@@ -42,8 +44,8 @@ public class DupeKey implements ClientModInitializer {
                     fake.set(DataComponentTypes.LORE, new LoreComponent(List.of(
                             Text.literal("Duped").formatted(Formatting.DARK_PURPLE))));
                     fake.set(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
-                    x = 10;
-                    y = 10;
+                    index = client.player.getInventory().getEmptySlot();
+                    if (index < 0) { fake = ItemStack.EMPTY; continue; }
                     carried = false;
                     client.player.sendMessage(Text.literal("Fake copy made, open your inventory"), true);
                 }
@@ -55,26 +57,45 @@ public class DupeKey implements ClientModInitializer {
             if (!(screen instanceof HandledScreen<?>)) return;
 
             ScreenEvents.afterRender(screen).register((current, context, mouseX, mouseY, delta) -> {
-                if (fake.isEmpty()) return;
+                if (fake.isEmpty() || client.player == null) return;
                 if (carried) {
-                    x = mouseX - 8;
-                    y = mouseY - 8;
+                    context.drawItem(fake, mouseX - 8, mouseY - 8);
+                    return;
                 }
-                context.drawItem(fake, x, y);
-                if (!carried && isOver(mouseX, mouseY)) {
-                    context.drawItemTooltip(client.textRenderer, fake, mouseX, mouseY);
+                HandledScreenAccessor gui = (HandledScreenAccessor) current;
+                for (Slot slot : ((HandledScreen<?>) current).getScreenHandler().slots) {
+                    if (slot.inventory != client.player.getInventory()
+                            || slot.getIndex() != index || slot.hasStack()) continue;
+                    int sx = gui.getX() + slot.x, sy = gui.getY() + slot.y;
+                    context.drawItem(fake, sx, sy);
+                    if (isOver(mouseX, mouseY, sx, sy)) {
+                        context.drawItemTooltip(client.textRenderer, fake, mouseX, mouseY);
+                    }
                 }
             });
 
             ScreenMouseEvents.allowMouseClick(screen).register((current, click) -> {
-                if (fake.isEmpty() || !(carried || isOver(click.x(), click.y()))) return true;
-                carried = !carried;
-                return false;
+                if (fake.isEmpty() || client.player == null) return true;
+                HandledScreenAccessor gui = (HandledScreenAccessor) current;
+                for (Slot slot : ((HandledScreen<?>) current).getScreenHandler().slots) {
+                    if (slot.inventory != client.player.getInventory() || slot.hasStack()
+                            || !isOver(click.x(), click.y(), gui.getX() + slot.x, gui.getY() + slot.y)) continue;
+                    if (carried) {
+                        index = slot.getIndex();
+                        carried = false;
+                        return false;
+                    }
+                    if (slot.getIndex() == index) {
+                        carried = true;
+                        return false;
+                    }
+                }
+                return !carried; // while carrying the fake, ignore other clicks
             });
         });
     }
 
-    private boolean isOver(double mouseX, double mouseY) {
+    private static boolean isOver(double mouseX, double mouseY, int x, int y) {
         return mouseX >= x && mouseX < x + 16 && mouseY >= y && mouseY < y + 16;
     }
 }
